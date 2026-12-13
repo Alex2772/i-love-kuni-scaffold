@@ -1,13 +1,17 @@
 ---
 name: cpp-style
-description: Alex2772's C++ code style (author of AUI). Load before writing, refactoring or reviewing any C++ code in any project — beautiful readable code, declarative macros/DSLs, designated initializers as named args, AUI types (AString/AStringView/AOptional/AArc/AVector), std::variant as Rust enums with exhaustive match, no raw pointers or out-params, std::array/std::size, single source of truth, constexpr, if constexpr/requires instead of enable_if, early returns, RAII and narrow scopes, careful ownership (std::move/std::exchange), C++20 coroutines, "{}"_format / fmt::format / std::format instead of printf-family.
+description: Alex's C++ code style (author of AUI). Load before writing, refactoring or reviewing any C++ code in any project — beautiful readable code, declarative macros/DSLs, designated initializers as named args, AUI types (AString/AStringView/AOptional/AArc/AVector), std::variant as Rust enums with exhaustive match, no raw pointers or out-params, std::array/std::size, single source of truth, constexpr, if constexpr/requires instead of enable_if, early returns, RAII and narrow scopes, careful ownership (std::move/std::exchange), C++20 coroutines, "{}"_format / fmt::format / std::format instead of printf-family, APath instead of std::filesystem, changes to AUI are encouraged (submit a PR), memory safety by construction (a borrow never outlives its owner, the signature says how objects are used, range-for/std::ranges instead of index loops).
 ---
 
 # C++ style
 
-Alex (автор AUI) пишет C++20 и ждёт того же в любом C++-проекте; AUI-типы (п. 3) — там, где проект на AUI. Примеры взяты из i-love-kuni и AUI.
+Alex (the author of AUI) writes C++20 and expects the same in any C++ project; AUI types (item 3) apply where the project is built on AUI. Examples are taken from i-love-kuni and AUI.
 
-1. **Красота и читаемость.** Код должен быть приятен глазу: короткие строки-фразы, без шума. Named arguments — через C++20 aggregate/designated initialization:
+**Memory safety is a property of the style, not of the language.** Code written this way has practically no segfaults, leaks or memory corruption — not because C++ checks anything, but because the rules below leave no way to write such a bug: no raw pointers, no C arrays, no hand-rolled index loops, no size written twice, ownership readable from the signature, and no borrow that outlives the place where its owner lives. A mistake that does slip through trips an assert at the line that caused it, not a segfault three files away. So a memory bug is never "C++ being C++": it is a specific place where this style is violated — a pointer, an index, a duplicated size, a reference that escaped its scope. Replace the construct; don't pad around it with null checks and try/catch. The discipline is Rust's (ownership, borrows that don't outlive the owner, exhaustive `match`) applied by the structure of the code itself — no borrow checker and no other language needed.
+
+**Prefer the construct that cannot be misused.** This is the fallback for cases the items below don't cover: of the constructs that would work, pick the one whose wrong use is a compile error or can't be written at all — a container over pointer + size, range-for over an index, a value or a smart pointer over a reference that has to outlive its scope, `std::variant` + `match` over a flag with scattered fields (item 8).
+
+1. **Beauty and readability.** Code should be pleasant to look at: short lines that read like phrases, no noise. Named arguments — via C++20 aggregate/designated initialization:
    ```cpp
    struct ChapterArgs {
        AString title;
@@ -19,8 +23,8 @@ Alex (автор AUI) пишет C++20 и ждёт того же в любом C
    co_await papik(Say { .text = "Не читал.", .kind = BubbleKind::THOUGHT, .at = Point { 0.14f, 0.11f } });
    co_await ch3({ .agency = KuniAgency::OWN });
    ```
-2. **Декларативщина.** Описывать «что», а не «как»; регистрация/бойлерплейт прячется за макросом, который читается как ключевое слово.
-   - gtest-style песочница: макрос объявляет функцию и статически её регистрирует.
+2. **Declarative style.** Describe "what", not "how"; registration/boilerplate is hidden behind a macro that reads like a keyword.
+   - gtest-style sandbox: the macro declares a function and registers it statically.
      ```cpp
      #define KN_SANDBOX(name)                                                        \
          static ::kn::Scene<> kn_sandbox_##name();                                   \
@@ -30,14 +34,14 @@ Alex (автор AUI) пишет C++20 и ждёт того же в любом C
 
      KN_SANDBOX(pr_nika_call) { co_await story::prNikaCall(); }
      ```
-   - Точка входа без платформенных main/WinMain:
+   - Entry point without platform-specific main/WinMain:
      ```cpp
      AUI_ENTRY {
          _new<CounterWindow>()->show();
          return 0;
      }
      ```
-   - Declarative UI в AUI, `AProperty` + `AUI_REACT` для биндингов, `AUI_OVERRIDE_STYLE` для стилей на месте:
+   - Declarative UI in AUI, `AProperty` + `AUI_REACT` for bindings, `AUI_OVERRIDE_STYLE` for in-place styles:
      ```cpp
      class CounterWindow : public AWindow {
      public:
@@ -54,40 +58,49 @@ Alex (автор AUI) пишет C++20 и ждёт того же в любом C
          AProperty<int> mCounter;
      };
      ```
-   - Того же духа:
+   - In the same spirit:
      ```cpp
      auto tf = _new<ATextField>() AUI_LET { it->setText("Hello!"); };
      AUI_DEFER { mHud->setVisibility(Visibility::VISIBLE); };
      jobs.emplace_back(k, AUI_THREADPOOL { return decode(k); });
 
-     // сценарий читается как пьеса
+     // the script reads like a play
      co_await narrate("Следующий вечер. Созвон. Восемь.");
      co_await nika("Погоди. Погоди, он сейчас скажет «я не такой, как все».");
      co_await he("Не скажет.");
      ```
-3. **AUI-типы, если проект на AUI:** `AStringView` вместо `std::string`/`const char*`/`std::string_view` в параметрах, `AString` для владеющей строки; `AOptional` вместо `std::optional`; `AArc`/`AWeakArc` (и `_<T>`/`_new<T>`) вместо `std::shared_ptr`/`std::weak_ptr`; `AVector` вместо `std::vector`; `AFuture` вместо std::future.
+3. **AUI types, if the project is built on AUI:** `AStringView` instead of `std::string`/`const char*`/`std::string_view` in parameters, `AString` for an owning string; `AOptional` instead of `std::optional`; `AArc`/`AWeakArc` (and `_<T>`/`_new<T>`) instead of `std::shared_ptr`/`std::weak_ptr`; `AVector` instead of `std::vector`; `AFuture` instead of `std::future`.
    ```cpp
    void achievement(AStringView id);
    AOptional<AString> music;   // changed music; empty string = stop
    ```
-4. **`std::span`** вместо пары указатель + размер:
+   **String parameters — never `const AString&` / `const std::string&`.** A const reference to a string makes no sense: for reading take a view (`AStringView` in AUI, `std::string_view` outside AUI); if the function needs an owning string (store it in a field, keep it alive across a `co_await` in a coroutine, pass ownership further) — take the string **by value** and `std::move` it in.
    ```cpp
-   void upload(const char* data, size_t size);   // нет
-   void upload(std::span<const std::byte> data); // да
+   void setTitle(const AString& title);                 // no
+   void log(const std::string& msg);                    // no
+   void log(std::string_view msg);                      // yes (non-AUI)
+   bool contains(AStringView needle) const;             // yes — read only
+   void setTitle(AString title) { mTitle = std::move(title); }  // yes — stored
+   AFuture<> send(AString payload) { co_await connect(); co_await write(payload); } // yes — a view would dangle after co_await
    ```
-5. **Без сырых указателей.** Владение — умные указатели / контейнеры; не-владеющий доступ — ссылки. `new`/`delete` — только там, где без них никак.
-6. **Без мутабельных out-параметров.** Результат возвращается значением (структурой, если полей несколько):
+4. **`std::span`** instead of a pointer + size pair:
    ```cpp
-   bool tryParse(AStringView s, int& result);   // нет
-   AOptional<int> tryParse(AStringView s);       // да
+   void upload(const char* data, size_t size);   // no
+   void upload(std::span<const std::byte> data); // yes
    ```
-7. **Современный C++20:** корутины, designated initializers, `enum class`, лямбды, ranges.
+5. **No raw pointers.** Ownership — smart pointers / containers; non-owning access — references. `new`/`delete` — only where there is no other way.
+6. **No mutable out-parameters.** The result is returned by value (as a struct if there are several fields):
+   ```cpp
+   bool tryParse(AStringView s, int& result);   // no
+   AOptional<int> tryParse(AStringView s);       // yes
+   ```
+7. **Modern C++20:** coroutines, designated initializers, `enum class`, lambdas, ranges.
    ```cpp
    struct promise_type : detail::PromiseValue<T> {
        Scene get_return_object() { return Scene { std::coroutine_handle<promise_type>::from_promise(*this) }; }
    };
    ```
-8. **`std::variant` как Rust-енум с полями.** Альтернативы — отдельные структуры (с данными, если нужны), сумма — `std::variant`; разбор — исчерпывающий `match` через overload-set, так что забытая ветка = ошибка компиляции. Флаг-enum + разрозненные поля — не его стиль.
+8. **`std::variant` as a Rust enum with fields.** Alternatives are separate structs (with data if needed), the sum type is a `std::variant`; dispatch is an exhaustive `match` via an overload set, so a forgotten branch is a compile error. A flag enum + scattered fields is not the style.
    ```cpp
    struct ChoosePerfect { static constexpr auto remembers = &he; };
    struct ChoosePeek {};
@@ -104,13 +117,13 @@ Alex (автор AUI) пишет C++20 и ждёт того же в любом C
        return std::visit(Overloaded<std::decay_t<Fs>...> { std::forward<Fs>(fs)... }, std::forward<V>(variant));
    }
 
-   auto c = co_await choose<ch5::Cover>(L, {
-       { .text = "«Да, извини. Уснул»", .pick = ch5::CoverHer {} },
-       { .text = "«Это не я»", .pick = ch5::CoverNotMe {} },
+   auto c = co_await choose<world::care::Cover>(L, {
+       { .text = "«Да, извини. Уснул»", .pick = world::care::CoverHer {} },
+       { .text = "«Это не я»", .pick = world::care::CoverNotMe {} },
    });
-   co_await match(c, [](ch5::CoverHer) { return coverHer(); }, [](ch5::CoverNotMe) { return notMe(); });
+   co_await match(c, [](world::care::CoverHer) { return coverHer(); }, [](world::care::CoverNotMe) { return notMe(); });
    ```
-9. **Ownership-модель продумана:** `std::move` при передаче владения, `std::exchange` для «забрать и обнулить», `std::swap`, `std::forward` в шаблонах. Move-конструкторы `noexcept`, копирование явно `delete`, если владение уникально.
+9. **A thought-out ownership model:** `std::move` when transferring ownership, `std::exchange` for "take and reset", `std::swap`, `std::forward` in templates. Move constructors are `noexcept`, copying is explicitly `delete`d if ownership is unique.
    ```cpp
    Scene(Scene&& o) noexcept : mHandle(std::exchange(o.mHandle, {})) {}
    Scene& operator=(Scene&& o) noexcept {
@@ -126,18 +139,19 @@ Alex (автор AUI) пишет C++20 и ждёт того же в любом C
    std::exchange(mResume, {}).resume();
    StepResult result = std::exchange(mPending, {});
    ```
-10. **Без C-style массивов, размеры не хардкодятся.**
+10. **No C-style arrays, no hardcoded sizes.**
     ```cpp
-    int arr[5];                                    // нет
-    std::array<int, 5> arr;                        // да
-    for (size_t i = 0; i < sizeof(arr) / sizeof(arr[0]); ++i)  // нет
-    for (size_t i = 0; i < std::size(arr); ++i)                // да
+    int arr[5];                                    // no
+    std::array<int, 5> arr;                        // yes
+    for (size_t i = 0; i < sizeof(arr) / sizeof(arr[0]); ++i)  // no
+    for (size_t i = 0; i < std::size(arr); ++i)                // yes, if the index is needed (item 22)
+    for (auto& v : arr)                                        // yes
 
     constexpr std::array<const char*, 64> CP1251_HIGH = { ... };
     ```
-11. **Один source of truth** (вытекает из п. 10). Размер, список, имя, соответствие задаются ровно в одном месте, остальное из него выводится (`std::size`, CTAD, `constexpr`-таблица, макрос-регистрация вроде `KN_SANDBOX`). Не дублировать одно знание в двух местах, которые надо синхронизировать руками.
-12. **`constexpr` везде, где можно** — функции в хедерах помечаются `constexpr` по возможности.
-13. **Шаблоны — да, SFINAE-каскады — нет.** Шаблоны любит, но читаемость важнее: `if constexpr` и `requires`/концепты вместо `std::enable_if_t`, `void_t`-трюков и вложенных traits-лестниц.
+11. **Single source of truth** (follows from item 10). A size, list, name or mapping is defined in exactly one place, everything else is derived from it (`std::size`, CTAD, a `constexpr` table, macro registration like `KN_SANDBOX`). Don't duplicate one piece of knowledge in two places that have to be kept in sync by hand.
+12. **`constexpr` wherever possible** — functions in headers are marked `constexpr` when they can be.
+13. **Templates — yes, SFINAE cascades — no.** Templates are welcome, but readability comes first: `if constexpr` and `requires`/concepts instead of `std::enable_if_t`, `void_t` tricks and nested traits ladders.
     ```cpp
     template <typename T>
     concept Remembered = requires { T::remembers; };
@@ -154,7 +168,7 @@ Alex (автор AUI) пишет C++20 и ждёт того же в любом C
         }
     }
     ```
-14. **Плоский код через ранние return.** Никакой лесенки `if` в `if`; если ранним return не распрямить — распилить функцию на мелкие (декомпозиция/композиция).
+14. **Flat code via early returns.** No `if`-inside-`if` staircases; if early returns can't flatten it — split the function into smaller ones (decomposition/composition).
     ```cpp
     int bad(int a, int b) {
       if (a > 5) {
@@ -174,13 +188,13 @@ Alex (автор AUI) пишет C++20 и ждёт того же в любом C
       return a;
     }
     ```
-    Исключение — тип, неявно приводимый к bool (указатель, `AOptional`, `std::optional`): тут вложение с объявлением в условии нормально, оно ограничивает область видимости:
+    Exception — a type implicitly convertible to bool (pointer, `AOptional`, `std::optional`): nesting with a declaration in the condition is fine here, it narrows the scope:
     ```cpp
     if (auto result = tryParse(...)) {
       ...
     }
     ```
-15. **RAII повсеместно.** Любой парный захват/освобождение (мьютекс, глобальное состояние, ресурс, флаг видимости) — через объект с деструктором, а не ручные пары вызовов; `std::unique_lock`/`std::scoped_lock`, свои guard-структуры, `AUI_DEFER`.
+15. **RAII everywhere.** Any paired acquire/release (mutex, global state, resource, visibility flag) goes through an object with a destructor, not manual pairs of calls; `std::unique_lock`/`std::scoped_lock`, custom guard structs, `AUI_DEFER`.
     ```cpp
     struct CurrentGuard {
         Director* previous;
@@ -191,33 +205,121 @@ Alex (автор AUI) пишет C++20 и ждёт того же в любом C
     void Director::step() {
         CurrentGuard guard(this);
         ...
-    }   // gCurrent восстановлен на любом выходе, включая исключения
+    }   // gCurrent is restored on any exit, including exceptions
 
     AUI_DEFER { mHud->setVisibility(Visibility::VISIBLE); };
     ```
-16. **Минимальная область видимости — если это элегантно.** Объект живёт ровно столько, сколько нужен: объявление в условии `if`/`for`, вложенный блок `{ }` под lock, лямбда/IIFE для инициализации `const`-значения. Без искусственных блоков ради блоков.
+16. **Minimal scope — when it's elegant.** An object lives exactly as long as it's needed: a declaration in the `if`/`for` condition, a nested `{ }` block under a lock, a lambda/IIFE to initialize a `const` value. No artificial blocks for the sake of blocks.
     ```cpp
     {
         std::unique_lock lock(mMutex);
         mQueue.push_back(std::move(job));
-    }   // lock отпущен до notify
+    }   // lock released before notify
     mCv.notify_one();
 
     if (auto result = tryParse(text)) {
         use(*result);
-    }   // result дальше не виден
+    }   // result is not visible past this point
 
     const auto size = [&] {
         if (compact) return 16_dp;
         return 24_dp;
     }();
     ```
-17. **Без `printf`/`sprintf`/`snprintf`/`fprintf`.** Форматирование строк: `"Counter: {}"_format(i)` в проектах на AUI, `fmt::format("Counter: {}", i)`, если подключён fmt, в крайнем случае `std::format`. Вывод — через логгер проекта (`ALogger::info(LOG_TAG) << ...`) или поток, не через C-шный printf.
+    **IIFE (immediately invoked lambda expression)** — the go-to technique for two goals at once: (a) narrow the lifetime of a helper entity (lock, temporary buffer, iterator) to a single expression and (b) declare the result `const`, even if computing it takes several steps, branches or acquiring a resource. Instead of "declare a non-const variable, fill it in a nested block" — a lambda invoked immediately with `()`:
     ```cpp
-    std::snprintf(number, sizeof(number), "%04d", ++index);   // нет
-    fprintf(stderr, "frame ms=%.2f\n", ms);                    // нет
-    auto number = "{:04}"_format(++index);                     // да
-    ALogger::info(LOG_TAG) << "frame ms={:.2f}"_format(ms);    // да
+    // a copy taken under the mutex
+    const auto entities = [&] {
+        std::unique_lock lock(mEntityPools);
+        return mEntities;
+    }();   // lock already released, entities is const
+
+    // not like this:
+    decltype(mEntities) entities;   // not const, lives empty until filled
+    {
+        std::unique_lock lock(mEntityPools);
+        entities = mEntities;
+    }
+    ```
+17. **No `printf`/`sprintf`/`snprintf`/`fprintf`.** String formatting: `"Counter: {}"_format(i)` in AUI projects, `fmt::format("Counter: {}", i)` if fmt is available, `std::format` as a last resort. Output goes through the project's logger (`ALogger::info(LOG_TAG) << ...`) or a stream, not C printf.
+    ```cpp
+    std::snprintf(number, sizeof(number), "%04d", ++index);   // no
+    fprintf(stderr, "frame ms=%.2f\n", ms);                    // no
+    auto number = "{:04}"_format(++index);                     // yes
+    ALogger::info(LOG_TAG) << "frame ms={:.2f}"_format(ms);    // yes
+    ```
+18. **Apostrophe digit separators in numeric literals.** Write long integers with `'`: `32'768`, `1'000`, `1'000'000` — not `32768`, `1000`.
+    ```cpp
+    constexpr auto MAX_TEXTURE = 32'768;   // yes
+    constexpr auto MAX_TEXTURE = 32768;    // no
+    ```
+19. **Prefer user-defined literals (`operator""`) over bare numbers.** Units go into the literal itself: `4_dp`, `8_dp`, `12_dp`, `16_dp`, `8_pt`, `1_px`; time — `1s`, `500ms` (`std::chrono_literals`), not `1000`/`0.5f` "in seconds/milliseconds".
+    ```cpp
+    setMargin(16_dp);                       // yes
+    setFontSize(8_pt);
+    setBorder(1_px);
+    std::this_thread::sleep_for(500ms);     // yes
+    setMargin(16);                          // no
+    sleep_for(std::chrono::milliseconds(500)); // no
     ```
 
-**How to apply:** пиши новый код сразу в этом стиле и подтягивай к нему код, который трогаешь; если API заставляет писать out-параметр или сырой указатель — оберни в функцию, возвращающую значение/AOptional. Если просится новая сущность-регистрация, предпочти декларативный макрос/aggregate-аргументы императивной цепочке вызовов.
+20. **No `std::filesystem`.** Files and paths go through `APath` (and `APathView`) from AUI; if the needed operation is missing there, extend `APath` (see item 21) instead of pulling `std::filesystem` into application code. `std::filesystem` is acceptable only for non-AUI applications. The reason for this is lack of ABI stability of std::filesystem.
+    ```cpp
+    std::filesystem::permissions(file.toStdString(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write); // no
+    auto cwd = std::filesystem::current_path().string();                                                                        // no
+    file.chmod(0600);                 // yes
+    auto cwd = APath::workingDir();   // yes
+    ```
+    First check what `APath` can already do: `chmod`, `workingDir`, `makeDirs`, `listDir`, `isRegularFileExists`, `move`, `removeFile`, etc.
+
+21. **Changes to AUI are encouraged. Submit a PR to AUI.** If AUI lacks a function, overload, type or fix that the code needs, don't work around it in the application (local helpers, falling back to `std::`/platform APIs, copy-pasted patches) — make the change in AUI itself and submit a PR to AUI (https://github.com/aui-framework/aui).
+
+22. **Range-for and `std::ranges` instead of index loops.** A loop over elements has no position to get wrong: no `<=` where `<` was meant, no stale `i`. Use `for (const auto& x : xs)` and the `std::ranges` algorithms (`find`, `find_if`, `any_of`, `count_if`, `sort`, `copy`) instead of hand-written counter and iterator loops. An index is acceptable only when the position itself is the task (neighbours on a ring, parallel containers) — and then its bound comes from the container (`std::size(xs)`, items 10–11).
+    ```cpp
+    bool found = false;                                   // no
+    for (size_t i = 0; i < WORDS.size(); ++i) {
+        if (WORDS[i] == w) { found = true; break; }
+    }
+
+    if (std::ranges::find(WORDS, w) != WORDS.end()) return 0;   // yes (`std::ranges::contains` is C++23)
+    return std::ranges::any_of(s, [](char32_t c) { return c >= 0x400 && c <= 0x4FF; });
+    const auto counted = std::ranges::find(stats.options, cut(option), &OptionCount::option);
+
+    normalize(pos[(i + 1) % count] - pos[i]);   // yes — an index, because the neighbour is the task (kn/Race.cpp)
+    ```
+23. **A borrow doesn't outlive the scope where its owner's lifetime is visible.** A reference, `AStringView` or `std::span` is the right tool while the owner lives in the same file — ideally in the same function: a parameter used during the call, a local, a range-for variable. As soon as the borrow has to survive that — a field, a lambda or callback invoked later, a value kept across `co_await`, a return value — store by value or hold an owning pointer (`AArc`, `std::unique_ptr`, `std::shared_ptr`). If answering "is it still alive here?" takes opening another file, the object is stored wrong.
+    ```cpp
+    struct Bubble {
+        AStringView text;          // no — points into a string nobody here keeps alive
+        const Character* speaker;  // no — who owns the character?
+    };
+    struct Bubble {
+        AString text;              // yes — owns
+        AArc<Character> speaker;   // yes — keeps alive
+    };
+
+    AStringView title = "Chapter {}"_format(i);   // no — a view of a temporary, dead at the end of this line
+    AString title = "Chapter {}"_format(i);       // yes
+
+    getThread()->enqueue([&state] { flush(state); });         // no — runs later; `state` may be gone
+    getThread()->enqueue([done = mOnDone] { done(); });       // yes — owns what it uses
+    getThread()->enqueue([self = weak_from_this()] { ... });  // yes — doesn't keep the object alive, re-checks
+    ```
+    The exception is a borrow whose owner is guaranteed by construction to outlive it (a static table, a parent that owns the borrower) — and then the guarantee is written next to the borrow:
+    ```cpp
+    const RedrawDialog::Args& mArgs;   // the window's, it outlives its tabs
+    ```
+24. **The signature says how every object is used.** A declaration alone tells who owns what after the call and how long a borrow lasts; the body never does more than the signature promises.
+
+    | Written as | Meaning |
+    |---|---|
+    | `T x` | takes its own copy; the caller may `std::move` it in and doesn't use it afterwards |
+    | `const T&`, `T&`, `AStringView`, `std::span` | borrowed for the call only: read (or modified in place), never stored |
+    | `AArc<T>` / `std::shared_ptr<T>` | shares ownership; may be stored |
+    | `std::unique_ptr<T>` | takes exclusive ownership; `std::move`/`std::exchange` are used to transfer it |
+    | returns `T`, `AOptional<T>` | a new value — hence no out-parameters (item 6) |
+    | returns `T&`, `AStringView`, `std::span` | a borrow of something the caller already owns (`operator[]`, a getter) |
+
+    If the body needs more than the signature promises — keep the string, call back later — change the signature, not the promise (that is what item 3 does for strings).
+
+**How to apply:** write new code in this style from the start and bring the code you touch in line with it; if an API forces you to write an out-parameter or a raw pointer — wrap it in a function that returns a value/AOptional. If a new registration-like entity is called for, prefer a declarative macro/aggregate arguments over an imperative chain of calls.
